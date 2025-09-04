@@ -1,0 +1,135 @@
+version: "3.8"
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper-prod
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      ZOOKEEPER_LOG4J_ROOT_LOGLEVEL: WARN
+      ZOOKEEPER_TOOLS_LOG4J_LOGLEVEL: ERROR
+    volumes:
+      - zk-data:/var/lib/zookeeper/data
+      - zk-logs:/var/lib/zookeeper/log
+    networks:
+      - prod-net
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+        reservations:
+          memory: 512m
+
+  kafka:
+    image: bitnami/kafka:3.5
+    container_name: kafka-prod
+    depends_on:
+      - zookeeper
+    ports:
+      - "9093:9093"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_CFG_ZOOKEEPER_CONNECT: zookeeper:2181
+
+      # --- TLS listener ---
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: SSL:SSL
+      KAFKA_CFG_LISTENERS: SSL://:9093
+      KAFKA_CFG_ADVERTISED_LISTENERS: SSL://kafka-prod:9093
+      KAFKA_CFG_INTER_BROKER_LISTENER_NAME: SSL
+
+      # --- SSL Config (Bitnami requires .jks) ---
+      KAFKA_CERTIFICATE_PASSWORD: changeit
+      KAFKA_CFG_SSL_KEYSTORE_FILENAME: /etc/kafka/secrets/kafka-keystore.jks
+      KAFKA_CFG_SSL_KEYSTORE_CREDENTIALS: changeit
+      KAFKA_CFG_SSL_TRUSTSTORE_FILENAME: /etc/kafka/secrets/kafka-truststore.jks
+      KAFKA_CFG_SSL_TRUSTSTORE_CREDENTIALS: changeit
+
+      # --- Reliability ---
+      KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+    volumes:
+      - kafka-data:/bitnami/kafka
+      - ./kafka_jks:/bitnami/kafka/config/certs
+    networks:
+      - prod-net
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.14.3
+    container_name: elasticsearch-prod
+    env_file:
+      - prod.env
+    environment:
+      - node.name=elasticsearch-prod
+      - cluster.name=es-docker-cluster-prod
+      - discovery.type=single-node
+      # SECURITY DISABLED (NO USERNAME/PASSWORD)
+      - xpack.security.enabled=false
+
+      # Enable SSL for HTTP (REST API)
+      - xpack.security.http.ssl.enabled=true
+      - xpack.security.http.ssl.keystore.path=${ES_KEYSTORE_LOCATION}
+      - xpack.security.http.ssl.keystore.password=${ES_KEYSTORE_PASSWORD}
+      - xpack.security.http.ssl.truststore.path=${ES_TRUSTSTORE_LOCATION}
+      - xpack.security.http.ssl.truststore.password=${ES_TRUSTSTORE_PASSWORD}
+
+      # Enable SSL for Transport (node-to-node)
+      - xpack.security.transport.ssl.enabled=true
+      - xpack.security.transport.ssl.verification_mode=certificate
+      - xpack.security.transport.ssl.keystore.path=${ES_KEYSTORE_LOCATION}
+      - xpack.security.transport.ssl.keystore.password=${ES_KEYSTORE_PASSWORD}
+      - xpack.security.transport.ssl.truststore.path=${ES_TRUSTSTORE_LOCATION}
+      - xpack.security.transport.ssl.truststore.password=${ES_TRUSTSTORE_PASSWORD}
+
+      # Production performance settings
+      - "ES_JAVA_OPTS=-Xms4g -Xmx4g"
+      - bootstrap.memory_lock=true
+      - network.host=0.0.0.0
+      - http.port=9200
+      - indices.memory.index_buffer_size=40%
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "9200:9200"
+    volumes:
+      - es-prod-data:/usr/share/elasticsearch/data
+      - ./certs:/usr/share/elasticsearch/config/certs:ro
+      - ./config/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
+    networks:
+      - prod-net
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -k https://localhost:9200/_cluster/health || exit 1",
+        ]
+      interval: 30s
+      timeout: 15s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 6g
+        reservations:
+          memory: 4g
+
+volumes:
+  es-prod-data:
+    driver: local
+  zk-data:
+    driver: local
+  zk-logs:
+    driver: local
+  kafka-data:
+    driver: local
+
+networks:
+  prod-net:
+    driver: bridge

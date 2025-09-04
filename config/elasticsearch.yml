@@ -1,0 +1,23 @@
+cluster.name: es-docker-cluster-prod
+node.name: elasticsearch-prod
+discovery.type: single-node
+
+network.host: 0.0.0.0
+http.port: 9200
+
+xpack.security.enabled: false
+
+# SSL for REST API
+xpack.security.http.ssl.enabled: true
+xpack.security.http.ssl.keystore.path: certs/es-keystore.p12
+xpack.security.http.ssl.keystore.password: ${ES_KEYSTORE_PASSWORD}
+xpack.security.http.ssl.truststore.path: certs/es-truststore.p12
+xpack.security.http.ssl.truststore.password: ${ES_TRUSTSTORE_PASSWORD}
+
+# SSL for node-to-node transport
+xpack.security.transport.ssl.enabled: true
+xpack.security.transport.ssl.verification_mode: certificate
+xpack.security.transport.ssl.keystore.path: certs/es-keystore.p12
+xpack.security.transport.ssl.keystore.password: ${ES_KEYSTORE_PASSWORD}
+xpack.security.transport.ssl.truststore.path: certs/es-truststore.p12
+xpack.security.transport.ssl.truststore.password: ${ES_TRUSTSTORE_PASSWORD}
